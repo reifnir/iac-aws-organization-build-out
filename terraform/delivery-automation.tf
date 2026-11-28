@@ -1,10 +1,11 @@
-module "delivery_automation_roles" {
-  source = "./modules/delivery-automation-roles"
+module "delivery_automation" {
+  source = "./modules/delivery-automation"
 
   delivery_account_id = one([
     for account in data.aws_organizations_organization.this.accounts : account.id
     if account.name == "Reifnir-Delivery"
   ])
+  organization_id      = data.aws_organizations_organization.this.id
   organization_root_id = data.aws_organizations_organization.this.roots[0].id
 }
 
@@ -13,5 +14,5 @@ module "delivery_automation_roles" {
 # replacement rather than an unrelated destroy and create. Remove after apply.
 moved {
   from = module.delivery_execution_role
-  to   = module.delivery_automation_roles
+  to   = module.delivery_automation
 }

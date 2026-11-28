@@ -1,5 +1,5 @@
 # ReifnirDeliveryAutomationAdmin and ReifnirDeliveryAutomationReadOnly in every account
-# in the organization. Both are defined in delivery-automation-roles.yaml.
+# in the organization. Both are defined in automation-roles.yaml.
 #
 # - Admin (AdministratorAccess): assumable only by Delivery's main-branch GitLab
 #   pipeline role, and by Identity Center users signed in to Reifnir-Delivery with
@@ -14,22 +14,19 @@
 #   accounts that leave lose them.
 
 locals {
-  # The roles GitLab pipelines assume in Reifnir-Delivery with their OIDC ID token. The
-  # admin one trusts only the main branch; the read-only one trusts any branch.
-  delivery_admin_pipeline_role_name    = "ReifnirGitLabPipeline"
-  delivery_readonly_pipeline_role_name = "ReifnirGitLabPipelineReadOnly"
-
   # The Identity Center permission set whose users in Reifnir-Delivery may also assume
   # the admin role, for hands-on work and break-fix outside a pipeline.
   delivery_admin_permission_set_name = "AWSAdministratorAccess"
 
   stack_name = "ReifnirDeliveryAutomationRoles"
-  template   = file("${path.module}/delivery-automation-roles.yaml")
+  template   = file("${path.module}/automation-roles.yaml")
   template_parameters = {
     DeliveryAccountId                = var.delivery_account_id
-    DeliveryAdminPipelineRoleName    = local.delivery_admin_pipeline_role_name
-    DeliveryReadOnlyPipelineRoleName = local.delivery_readonly_pipeline_role_name
+    DeliveryAdminPipelineRoleName    = local.admin_pipeline_role_name
+    DeliveryReadOnlyPipelineRoleName = local.readonly_pipeline_role_name
     DeliveryAdminPermissionSetName   = local.delivery_admin_permission_set_name
+    AdminRoleName                    = local.admin_role_name
+    ReadOnlyRoleName                 = local.readonly_role_name
   }
 }
 
@@ -43,7 +40,7 @@ resource "aws_cloudformation_stack" "root" {
 
 resource "aws_cloudformation_stack_set" "member_accounts" {
   name             = local.stack_name
-  description      = "ReifnirDeliveryAutomationAdmin and ReifnirDeliveryAutomationReadOnly in every member account."
+  description      = "${local.admin_role_name} and ${local.readonly_role_name} in every member account."
   permission_model = "SERVICE_MANAGED"
   capabilities     = ["CAPABILITY_NAMED_IAM"]
   template_body    = local.template

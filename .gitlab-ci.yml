@@ -26,7 +26,7 @@ test delivery automation roles:
     GITLAB_OIDC_TOKEN:
       aud: https://gitlab.com
   variables:
-    # Must match delivery_admin_pipeline_role_name in terraform/modules/delivery-automation-roles/delivery-automation-roles.tf.
+    # Must match admin_pipeline_role_name in terraform/modules/delivery-automation/locals.tf.
     DELIVERY_PIPELINE_ROLE: ReifnirGitLabPipeline
   script:
     - pip install --quiet --root-user-action=ignore -r scripts/requirements.txt
