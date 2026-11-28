@@ -1,42 +1,49 @@
-# ReifnirDeliveryExecution: an AdministratorAccess role in every account in the
-# organization, assumable only by the GitLab pipeline role in Reifnir-Delivery and by
-# Identity Center users signed in to Reifnir-Delivery with AWSAdministratorAccess.
-# The role itself is defined in delivery-execution-role.yaml.
+# ReifnirDeliveryAutomationAdmin and ReifnirDeliveryAutomationReadOnly in every account
+# in the organization. Both are defined in delivery-automation-roles.yaml.
 #
-# - Reifnir-Root gets it from a plain CloudFormation stack, because StackSets never
+# - Admin (AdministratorAccess): assumable only by Delivery's main-branch GitLab
+#   pipeline role, and by Identity Center users signed in to Reifnir-Delivery with
+#   AWSAdministratorAccess.
+# - ReadOnly (ReadOnlyAccess): assumable only by Delivery's any-branch GitLab pipeline
+#   role.
+#
+# - Reifnir-Root gets them from a plain CloudFormation stack, because StackSets never
 #   deploy to the management account. The provider must be Reifnir-Root's.
-# - Every other account gets it from a service-managed StackSet targeting the
-#   organization root, with auto-deployment, so new accounts get it on arrival and
-#   accounts that leave lose it.
+# - Every other account gets them from a service-managed StackSet targeting the
+#   organization root, with auto-deployment, so new accounts get them on arrival and
+#   accounts that leave lose them.
 
 locals {
-  # The role GitLab pipelines assume in Reifnir-Delivery with their OIDC ID token.
-  delivery_pipeline_role_name = "ReifnirGitLabPipeline"
-  delivery_pipeline_role_arn  = "arn:aws:iam::${var.delivery_account_id}:role/${local.delivery_pipeline_role_name}"
+  # The roles GitLab pipelines assume in Reifnir-Delivery with their OIDC ID token. The
+  # admin one trusts only the main branch; the read-only one trusts any branch.
+  delivery_admin_pipeline_role_name    = "ReifnirGitLabPipeline"
+  delivery_readonly_pipeline_role_name = "ReifnirGitLabPipelineReadOnly"
 
   # The Identity Center permission set whose users in Reifnir-Delivery may also assume
-  # the role, for hands-on work and break-fix outside a pipeline.
+  # the admin role, for hands-on work and break-fix outside a pipeline.
   delivery_admin_permission_set_name = "AWSAdministratorAccess"
 
-  template = file("${path.module}/delivery-execution-role.yaml")
+  stack_name = "ReifnirDeliveryAutomationRoles"
+  template   = file("${path.module}/delivery-automation-roles.yaml")
   template_parameters = {
-    DeliveryAccountId              = var.delivery_account_id
-    DeliveryPipelineRoleName       = local.delivery_pipeline_role_name
-    DeliveryAdminPermissionSetName = local.delivery_admin_permission_set_name
+    DeliveryAccountId                = var.delivery_account_id
+    DeliveryAdminPipelineRoleName    = local.delivery_admin_pipeline_role_name
+    DeliveryReadOnlyPipelineRoleName = local.delivery_readonly_pipeline_role_name
+    DeliveryAdminPermissionSetName   = local.delivery_admin_permission_set_name
   }
 }
 
 resource "aws_cloudformation_stack" "root" {
-  #checkov:skip=CKV_AWS_124:Automation falls down immediately when this role isn't deployed, so a failed stack can't go unnoticed. No SNS notifications needed.
-  name          = "ReifnirDeliveryExecution"
+  #checkov:skip=CKV_AWS_124:Automation falls down immediately when these roles aren't deployed, so a failed stack can't go unnoticed. No SNS notifications needed.
+  name          = local.stack_name
   template_body = local.template
   parameters    = local.template_parameters
   capabilities  = ["CAPABILITY_NAMED_IAM"]
 }
 
 resource "aws_cloudformation_stack_set" "member_accounts" {
-  name             = "ReifnirDeliveryExecution"
-  description      = "ReifnirDeliveryExecution role in every member account."
+  name             = local.stack_name
+  description      = "ReifnirDeliveryAutomationAdmin and ReifnirDeliveryAutomationReadOnly in every member account."
   permission_model = "SERVICE_MANAGED"
   capabilities     = ["CAPABILITY_NAMED_IAM"]
   template_body    = local.template
