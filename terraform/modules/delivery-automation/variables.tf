@@ -9,9 +9,3 @@ variable "organization_root_id" {
   type        = string
   nullable    = false
 }
-
-variable "organization_id" {
-  description = "ID of the organization (o-...). The Delivery pipeline roles can assume automation roles only in its accounts."
-  type        = string
-  nullable    = false
-}

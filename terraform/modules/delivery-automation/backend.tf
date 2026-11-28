@@ -5,8 +5,5 @@ terraform {
     aws = {
       source = "hashicorp/aws"
     }
-    gitlab = {
-      source = "gitlabhq/gitlab"
-    }
   }
 }

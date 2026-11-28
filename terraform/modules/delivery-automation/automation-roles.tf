@@ -14,6 +14,15 @@
 #   accounts that leave lose them.
 
 locals {
+  # The roles GitLab pipelines assume in Reifnir-Delivery with their OIDC ID token. They
+  # aren't managed here; this only needs their names to trust them. The admin one is
+  # for main-branch pipelines, the read-only one for any branch.
+  admin_pipeline_role_name    = "ReifnirGitLabPipeline"
+  readonly_pipeline_role_name = "ReifnirGitLabPipelineReadOnly"
+
+  admin_role_name    = "ReifnirDeliveryAutomationAdmin"
+  readonly_role_name = "ReifnirDeliveryAutomationReadOnly"
+
   # The Identity Center permission set whose users in Reifnir-Delivery may also assume
   # the admin role, for hands-on work and break-fix outside a pipeline.
   delivery_admin_permission_set_name = "AWSAdministratorAccess"

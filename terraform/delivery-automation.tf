@@ -5,7 +5,6 @@ module "delivery_automation" {
     for account in data.aws_organizations_organization.this.accounts : account.id
     if account.name == "Reifnir-Delivery"
   ])
-  organization_id      = data.aws_organizations_organization.this.id
   organization_root_id = data.aws_organizations_organization.this.roots[0].id
 }
 
