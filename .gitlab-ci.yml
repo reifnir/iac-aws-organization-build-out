@@ -13,7 +13,11 @@ stages:
 
 variables:
   TERRAFORM_DIR: ./terraform
-  TERRAFORM_STATE_KEY: ${CI_PROJECT_PATH}.tfstate
+  # State lives in Reifnir-Delivery. The template defaults the region and bucket to
+  # Reifnir-Root's, so both are set here.
+  TERRAFORM_STATE_REGION: $TERRAFORM_STATE_REGION_DELIVERY_CURRENT
+  TERRAFORM_STATE_BUCKET: $TERRAFORM_STATE_BUCKET_DELIVERY_CURRENT
+  TERRAFORM_STATE_KEY: ${CI_PROJECT_PATH}/terraform.tfstate
   TF_VAR_project_url: $CI_PROJECT_URL
   TF_VAR_gitlab_token: $GITLAB_AUTOMATION_TOKEN
 
