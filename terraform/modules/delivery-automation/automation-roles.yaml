@@ -1,0 +1,105 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  ReifnirDeliveryAutomationAdmin and ReifnirDeliveryAutomationReadOnly, the roles
+  Reifnir-Delivery's GitLab pipelines use in this account. The admin role is assumable
+  only by Delivery's main-branch pipeline role and by Identity Center users signed in
+  to Delivery with the AWSAdministratorAccess permission set. The read-only role is
+  assumable only by Delivery's read-only (any-branch) pipeline role. Deployed by
+  Terraform (automation-roles.tf) as a stack in Reifnir-Root and as a
+  StackSet to every other account.
+
+Parameters:
+  DeliveryAccountId:
+    Type: String
+    Description: Account ID of Reifnir-Delivery.
+    AllowedPattern: "^[0-9]{12}$"
+  DeliveryAdminPipelineRoleName:
+    Type: String
+    Description: >-
+      Name of the role GitLab pipelines on the main branch assume in Reifnir-Delivery
+      with their OIDC ID token. The only pipeline role trusted by the admin role.
+    AllowedPattern: "^[A-Za-z0-9+=,.@_-]{1,64}$"
+  DeliveryReadOnlyPipelineRoleName:
+    Type: String
+    Description: >-
+      Name of the role GitLab pipelines on any branch assume in Reifnir-Delivery with
+      their OIDC ID token. The only role trusted by the read-only role.
+    AllowedPattern: "^[A-Za-z0-9+=,.@_-]{1,64}$"
+  DeliveryAdminPermissionSetName:
+    Type: String
+    Description: Name of the Identity Center permission set whose users in Reifnir-Delivery may assume the admin role.
+    AllowedPattern: "^[A-Za-z0-9+=,.@_-]{1,32}$"
+  AdminRoleName:
+    Type: String
+    Description: Name of the admin automation role this template creates.
+    AllowedPattern: "^[A-Za-z0-9+=,.@_-]{1,64}$"
+  ReadOnlyRoleName:
+    Type: String
+    Description: Name of the read-only automation role this template creates.
+    AllowedPattern: "^[A-Za-z0-9+=,.@_-]{1,64}$"
+
+# Every statement trusts the Delivery account, then narrows to specific roles with
+# aws:PrincipalArn. Naming a role directly as the principal would fail while the role
+# doesn't exist yet, and would silently stop matching if it were recreated.
+#
+# The branch is only known when the GitLab OIDC token is exchanged in Delivery (its
+# sub claim). Nothing downstream can see it, so the Delivery role a pipeline holds is
+# what decides which of these roles it can reach.
+Resources:
+  AdminRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref AdminRoleName
+      Description: Deploy role for main-branch GitLab pipelines and Identity Center admins in Reifnir-Delivery. Managed by Terraform via CloudFormation.
+      MaxSessionDuration: 3600
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AdministratorAccess"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DeliveryMainBranchPipeline
+            Effect: Allow
+            Action: sts:AssumeRole
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${DeliveryAccountId}:root"
+            Condition:
+              StringEquals:
+                "aws:PrincipalArn": !Sub "arn:${AWS::Partition}:iam::${DeliveryAccountId}:role/${DeliveryAdminPipelineRoleName}"
+          # Identity Center creates AWSReservedSSO_<permission set>_<random suffix> under
+          # the aws-reserved/sso.amazonaws.com/ path (with a region segment when Identity
+          # Center isn't in us-east-1), and replaces it if the permission set is
+          # reprovisioned, so the suffix and path tail are wildcarded.
+          - Sid: DeliveryIdentityCenterAdmins
+            Effect: Allow
+            Action: sts:AssumeRole
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${DeliveryAccountId}:root"
+            Condition:
+              StringLike:
+                "aws:PrincipalArn": !Sub "arn:${AWS::Partition}:iam::${DeliveryAccountId}:role/aws-reserved/sso.amazonaws.com/*AWSReservedSSO_${DeliveryAdminPermissionSetName}_*"
+
+  ReadOnlyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref ReadOnlyRoleName
+      Description: Read-only role for GitLab pipelines on any branch, by way of Reifnir-Delivery. Managed by Terraform via CloudFormation.
+      MaxSessionDuration: 3600
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/ReadOnlyAccess"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DeliveryAnyBranchPipeline
+            Effect: Allow
+            Action: sts:AssumeRole
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${DeliveryAccountId}:root"
+            Condition:
+              StringEquals:
+                "aws:PrincipalArn": !Sub "arn:${AWS::Partition}:iam::${DeliveryAccountId}:role/${DeliveryReadOnlyPipelineRoleName}"
+
+Outputs:
+  AdminRoleArn:
+    Value: !GetAtt AdminRole.Arn
+  ReadOnlyRoleArn:
+    Value: !GetAtt ReadOnlyRole.Arn

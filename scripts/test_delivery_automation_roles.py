@@ -1,11 +1,14 @@
-"""Prove ReifnirDeliveryExecution works as intended.
+"""Prove ReifnirDeliveryAutomationAdmin works as intended from a main-branch pipeline.
 
-1. Start in Reifnir-Delivery as the GitLab pipeline role (OIDC web identity).
-2. From there, assume ReifnirDeliveryExecution in Reifnir-Root and list the ACTIVE accounts.
-3. Assume ReifnirDeliveryExecution in every ACTIVE account and make a trivial read:
+1. Start in Reifnir-Delivery as the main-branch GitLab pipeline role (OIDC web identity).
+2. From there, assume ReifnirDeliveryAutomationAdmin in Reifnir-Root and list the ACTIVE accounts.
+3. Assume ReifnirDeliveryAutomationAdmin in every ACTIVE account and make a trivial read:
    confirm the caller identity and count the account's IAM roles.
-4. Negative check: a ReifnirDeliveryExecution session must NOT be able to assume
-   ReifnirDeliveryExecution anywhere else (only the Delivery pipeline role may).
+4. Negative checks:
+   - a ReifnirDeliveryAutomationAdmin session must NOT be able to assume
+     ReifnirDeliveryAutomationAdmin anywhere else (only the Delivery pipeline role may);
+   - the main-branch pipeline role must NOT be able to assume
+     ReifnirDeliveryAutomationReadOnly (only Delivery's read-only pipeline role may).
 
 Required environment: GITLAB_OIDC_TOKEN, AWS_ACCOUNT_ID_ROOT, AWS_ACCOUNT_ID_DELIVERY,
 DELIVERY_PIPELINE_ROLE. Exits non-zero if any check fails.
@@ -23,7 +26,8 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-EXECUTION_ROLE = "ReifnirDeliveryExecution"
+ADMIN_ROLE = "ReifnirDeliveryAutomationAdmin"
+READONLY_ROLE = "ReifnirDeliveryAutomationReadOnly"
 REGION = "us-east-1"
 
 # Only the credentials this script obtains may be used.
@@ -75,11 +79,11 @@ def session_from(credentials: dict) -> boto3.Session:
     )
 
 
-def assume_execution_role(
-    source: boto3.Session, account_id: str, session_name: str
+def assume_role(
+    source: boto3.Session, account_id: str, session_name: str, role: str = ADMIN_ROLE
 ) -> boto3.Session:
     response = source.client("sts").assume_role(
-        RoleArn=f"arn:aws:iam::{account_id}:role/{EXECUTION_ROLE}",
+        RoleArn=f"arn:aws:iam::{account_id}:role/{role}",
         RoleSessionName=session_name,
     )
     return session_from(response["Credentials"])
@@ -113,20 +117,20 @@ def exercise_account(
 ) -> AccountResult:
     name, account_id = account["Name"], account["Id"]
     try:
-        execution = assume_execution_role(pipeline, account_id, session_name)
+        admin = assume_role(pipeline, account_id, session_name)
     except (ClientError, BotoCoreError) as error:
         return AccountResult(
             name, account_id, False, error=f"could not assume role: {error_text(error)}"
         )
 
-    expected = f"arn:aws:sts::{account_id}:assumed-role/{EXECUTION_ROLE}/{session_name}"
+    expected = f"arn:aws:sts::{account_id}:assumed-role/{ADMIN_ROLE}/{session_name}"
     try:
-        identity = execution.client("sts").get_caller_identity()["Arn"]
+        identity = admin.client("sts").get_caller_identity()["Arn"]
         if identity != expected:
             return AccountResult(
                 name, account_id, False, identity, error=f"expected {expected}"
             )
-        roles = execution.client("iam").get_account_summary()["SummaryMap"]["Roles"]
+        roles = admin.client("iam").get_account_summary()["SummaryMap"]["Roles"]
     except (ClientError, BotoCoreError) as error:
         return AccountResult(
             name, account_id, False, error=f"trivial read failed: {error_text(error)}"
@@ -139,12 +143,25 @@ def chained_session_is_denied(
     root: boto3.Session, delivery_account_id: str, session_name: str
 ) -> tuple[bool, str]:
     try:
-        assume_execution_role(root, delivery_account_id, f"{session_name}-negative")
+        assume_role(root, delivery_account_id, f"{session_name}-negative")
     except ClientError as error:
         return True, error_text(error)
     return (
         False,
-        f"a {EXECUTION_ROLE} session assumed {EXECUTION_ROLE} in Delivery; the trust policy is too broad",
+        f"a {ADMIN_ROLE} session assumed {ADMIN_ROLE} in Delivery; the trust policy is too broad",
+    )
+
+
+def pipeline_cannot_assume_readonly(
+    pipeline: boto3.Session, root_account_id: str, session_name: str
+) -> tuple[bool, str]:
+    try:
+        assume_role(pipeline, root_account_id, f"{session_name}-ro", READONLY_ROLE)
+    except ClientError as error:
+        return True, error_text(error)
+    return (
+        False,
+        f"the main-branch pipeline role assumed {READONLY_ROLE} in Root; its trust policy is too broad",
     )
 
 
@@ -155,7 +172,7 @@ def main() -> int:
     pipeline_role = require_env("DELIVERY_PIPELINE_ROLE")
     session_name = f"gitlab-{os.environ.get('CI_PROJECT_ID', 'local')}-{os.environ.get('CI_PIPELINE_ID', '0')}"
 
-    console.rule(f"[bold]{EXECUTION_ROLE} end-to-end test")
+    console.rule(f"[bold]{ADMIN_ROLE} end-to-end test")
 
     try:
         pipeline = start_in_delivery(
@@ -170,7 +187,7 @@ def main() -> int:
     console.print(f"[green]✓[/] Started in Reifnir-Delivery as [cyan]{pipeline_arn}[/]")
 
     try:
-        root = assume_execution_role(pipeline, root_account_id, session_name)
+        root = assume_role(pipeline, root_account_id, session_name)
         accounts = active_accounts(root)
     except (ClientError, BotoCoreError) as error:
         console.print(
@@ -184,7 +201,7 @@ def main() -> int:
     ]
 
     table = Table(
-        title=f"{EXECUTION_ROLE} in each ACTIVE account", title_justify="left"
+        title=f"{ADMIN_ROLE} in each ACTIVE account", title_justify="left"
     )
     table.add_column("Account", style="bold")
     table.add_column("ID")
@@ -204,16 +221,27 @@ def main() -> int:
     denied, detail = chained_session_is_denied(root, delivery_account_id, session_name)
     if denied:
         console.print(
-            f"[green]✓[/] Negative check: a {EXECUTION_ROLE} session can't assume {EXECUTION_ROLE} elsewhere ([dim]{detail}[/])"
+            f"[green]✓[/] Negative check: a {ADMIN_ROLE} session can't assume {ADMIN_ROLE} elsewhere ([dim]{detail}[/])"
         )
     else:
         console.print(f"[bold red]✗ Negative check failed:[/] {detail}")
 
+    readonly_denied, readonly_detail = pipeline_cannot_assume_readonly(
+        pipeline, root_account_id, session_name
+    )
+    if readonly_denied:
+        console.print(
+            f"[green]✓[/] Negative check: {pipeline_role} can't assume {READONLY_ROLE} ([dim]{readonly_detail}[/])"
+        )
+    else:
+        console.print(f"[bold red]✗ Negative check failed:[/] {readonly_detail}")
+
+    negatives_failed = (0 if denied else 1) + (0 if readonly_denied else 1)
     passed = sum(result.passed for result in results)
-    failed = len(results) - passed + (0 if denied else 1)
+    failed = len(results) - passed + negatives_failed
     console.print(
         Panel(
-            f"{passed}/{len(results)} accounts passed · negative check {'passed' if denied else 'FAILED'}",
+            f"{passed}/{len(results)} accounts passed · negative checks {'passed' if negatives_failed == 0 else 'FAILED'}",
             style="green" if failed == 0 else "bold red",
             expand=False,
         )
