@@ -17,7 +17,7 @@ locals {
   # The roles GitLab pipelines assume in Reifnir-Delivery with their OIDC ID token. They
   # aren't managed here; this only needs their names to trust them. The admin one is
   # for main-branch pipelines, the read-only one for any branch.
-  admin_pipeline_role_name    = "ReifnirGitLabPipeline"
+  admin_pipeline_role_name    = "ReifnirGitLabPipelineAdmin"
   readonly_pipeline_role_name = "ReifnirGitLabPipelineReadOnly"
 
   admin_role_name    = "ReifnirDeliveryAutomationAdmin"

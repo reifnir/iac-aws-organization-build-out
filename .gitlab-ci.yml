@@ -27,7 +27,7 @@ test delivery automation roles:
       aud: https://gitlab.com
   variables:
     # Must match admin_pipeline_role_name in terraform/modules/delivery-automation/automation-roles.tf.
-    DELIVERY_PIPELINE_ROLE: ReifnirGitLabPipeline
+    DELIVERY_PIPELINE_ROLE: ReifnirGitLabPipelineAdmin
   script:
     - pip install --quiet --root-user-action=ignore -r scripts/requirements.txt
     - python scripts/test_delivery_automation_roles.py
