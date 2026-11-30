@@ -1,5 +1,8 @@
 module "delivery_automation" {
   source = "./modules/delivery-automation"
+  providers = {
+    aws = aws.root
+  }
 
   delivery_account_id = one([
     for account in data.aws_organizations_organization.this.accounts : account.id

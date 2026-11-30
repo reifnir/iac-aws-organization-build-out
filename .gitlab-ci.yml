@@ -1,5 +1,13 @@
 # Shared Terraform pipeline: checkov and plan on merge requests; checkov, plan and
-# apply on main. Runs in Reifnir-Root through the shared ReifnirAutomation* roles.
+# apply on main. Every job starts in Reifnir-Delivery as one of the GitLab pipeline
+# roles there, and Terraform then assumes a ReifnirDeliveryAutomation* role in
+# Reifnir-Root (terraform/providers.tf). The branch decides which pair:
+#
+# - main: ReifnirGitLabPipelineAdmin -> ReifnirDeliveryAutomationAdmin, to plan and
+#   apply. Plan and apply must use the same automation role, because its name is a
+#   Terraform variable and is fixed in the saved plan.
+# - Any other branch: ReifnirGitLabPipelineReadOnly -> ReifnirDeliveryAutomationReadOnly,
+#   to plan only.
 include:
   - project: reifnir-public-projects/iac/job-templates
     ref: main
@@ -12,10 +20,27 @@ stages:
   - verify
 
 variables:
+  # The template's plan and apply jobs start in this account: as
+  # ReifnirGitLabPipelineReadOnly and ReifnirGitLabPipelineAdmin respectively.
+  AWS_ACCOUNT_ID: $AWS_ACCOUNT_ID_DELIVERY
   TERRAFORM_DIR: ./terraform
-  TERRAFORM_STATE_KEY: ${CI_PROJECT_PATH}.tfstate
+  # State lives in Reifnir-Delivery. The template defaults the region and bucket to
+  # Reifnir-Root's, so both are set here.
+  TERRAFORM_STATE_REGION: $TERRAFORM_STATE_REGION_DELIVERY_CURRENT
+  TERRAFORM_STATE_BUCKET: $TERRAFORM_STATE_BUCKET_DELIVERY_CURRENT
+  TERRAFORM_STATE_KEY: ${CI_PROJECT_PATH}/terraform.tfstate
+  TF_VAR_automation_role_name: ReifnirDeliveryAutomationReadOnly
   TF_VAR_project_url: $CI_PROJECT_URL
   TF_VAR_gitlab_token: $GITLAB_AUTOMATION_TOKEN
+
+# On main, plan as admin, so the saved plan carries the role apply needs.
+plan:
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      variables:
+        AUTOMATION_ROLE_ARN: arn:aws:iam::${AWS_ACCOUNT_ID_DELIVERY}:role/ReifnirGitLabPipelineAdmin
+        TF_VAR_automation_role_name: ReifnirDeliveryAutomationAdmin
+    - when: on_success
 
 # After apply on main: start in Reifnir-Delivery as the main-branch GitLab pipeline role
 # and use ReifnirDeliveryAutomationAdmin in every ACTIVE account (see the script for the checks).
@@ -27,7 +52,7 @@ test delivery automation roles:
       aud: https://gitlab.com
   variables:
     # Must match admin_pipeline_role_name in terraform/modules/delivery-automation/automation-roles.tf.
-    DELIVERY_PIPELINE_ROLE: ReifnirGitLabPipeline
+    DELIVERY_PIPELINE_ROLE: ReifnirGitLabPipelineAdmin
   script:
     - pip install --quiet --root-user-action=ignore -r scripts/requirements.txt
     - python scripts/test_delivery_automation_roles.py
